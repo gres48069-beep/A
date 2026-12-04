@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LocalChat - محادثة الشبكة المحلية</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; height: 100vh; }
+    header { background: #1e293b; padding: 12px 16px; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    header h1 { margin: 0; font-size: 1.1rem; color: #2dd4bf; }
+    .url-box { font-size: 0.85rem; background: #0f172a; padding: 6px 10px; border-radius: 8px; border: 1px solid #334155; direction: ltr; }
+    #name-bar { background: #1e293b; padding: 8px 16px; display: flex; gap: 8px; align-items: center; border-bottom: 1px solid #334155; }
+    #name-input { flex: 1; max-width: 240px; padding: 8px 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
+    #messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .msg { max-width: 78%; padding: 10px 14px; border-radius: 12px; background: #1e293b; align-self: flex-start; border: 1px solid #334155; }
+    .msg.mine { background: #0f766e; align-self: flex-end; border-color: #14b8a6; }
+    .meta { font-size: 0.75rem; color: #cbd5e1; margin-bottom: 4px; display: flex; justify-content: space-between; gap: 12px; }
+    .text { font-size: 0.95rem; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+    footer { padding: 12px 16px; background: #1e293b; border-top: 1px solid #334155; display: flex; gap: 8px; }
+    #msg-input { flex: 1; padding: 12px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 1rem; }
+    button { padding: 10px 18px; border: none; border-radius: 10px; background: #14b8a6; color: #0f172a; font-weight: bold; cursor: pointer; font-size: 0.95rem; }
+    button:hover { background: #2dd4bf; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>LocalChat — الشبكة المحلية</h1>
+    <div class="url-box" id="lan-url">جاري التحميل...</div>
+  </header>
+  <div id="name-bar">
+    <label for="name-input">اسمك:</label>
+    <input id="name-input" type="text" placeholder="أدخل اسمك..." />
+  </div>
+  <div id="messages"></div>
+  <footer>
+    <input id="msg-input" type="text" placeholder="اكتب رسالتك هنا..." />
+    <button id="send-btn">إرسال</button>
+  </footer>
+  <script>
+    const nameInput = document.getElementById('name-input');
+    const msgInput = document.getElementById('msg-input');
+    const sendBtn = document.getElementById('send-btn');
+    const messagesEl = document.getElementById('messages');
+    const lanUrlEl = document.getElementById('lan-url');
+
+    nameInput.value = localStorage.getItem('localchat_name') || 'مستخدم';
+    nameInput.addEventListener('change', () => {
+      localStorage.setItem('localchat_name', nameInput.value.trim() || 'مستخدم');
+    });
+
+    let lastId = 0;
+
+    fetch('/api/info')
+      .then(r => r.json())
+      .then(d => { lanUrlEl.textContent = d.url; })
+      .catch(() => { lanUrlEl.textContent = location.origin; });
+
+    function appendMessage(m) {
+      const div = document.createElement('div');
+      const myName = nameInput.value.trim() || 'مستخدم';
+      div.className = 'msg' + (m.sender === myName ? ' mine' : '');
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const senderSpan = document.createElement('span');
+      senderSpan.textContent = m.sender;
+      const timeSpan = document.createElement('span');
+      timeSpan.textContent = m.time;
+      meta.appendChild(senderSpan);
+      meta.appendChild(timeSpan);
+
+      const text = document.createElement('div');
+      text.className = 'text';
+      text.textContent = m.text;
+
+      div.appendChild(meta);
+      div.appendChild(text);
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    async function poll() {
+      try {
+        const res = await fetch('/api/messages?since=' + lastId);
+        const list = await res.json();
+        for (const m of list) {
+          if (m.id > lastId) {
+            lastId = m.id;
+            appendMessage(m);
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function sendMessage() {
+      const text = msgInput.value.trim();
+      if (!text) return;
+      const sender = nameInput.value.trim() || 'مستخدم';
+      localStorage.setItem('localchat_name', sender);
+      msgInput.value = '';
+      await fetch('/api/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sender, text })
+      });
+      await poll();
+    }
+
+    sendBtn.addEventListener('click', sendMessage);
+    msgInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendMessage();
+    });
+
+    poll();
+    setInterval(poll, 1000);
+  </script>
+</body>
+</html>
